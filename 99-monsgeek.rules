@@ -1,0 +1,4 @@
+# MonsGeek Keyboard - WebHID Zugriff für User erlauben
+# VID: 0x3151 (12625) = MonsGeek/Rongyuan
+# PID: 0x5030 (20528) = MonsGeek Keyboard
+KERNEL=="hidraw*", ATTRS{idVendor}=="3151", ATTRS{idProduct}=="5030", MODE="0666"

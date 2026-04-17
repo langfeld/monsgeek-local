@@ -1,0 +1,9 @@
+{
+  "name": "monsgeek-app-offline",
+  "version": "1.0.0",
+  "description": "MonsGeek Keyboard Driver - Offline-Kopie der Web-App",
+  "private": true,
+  "scripts": {
+    "start": "npx http-server . -p 8847 -c-1 --cors"
+  }
+}

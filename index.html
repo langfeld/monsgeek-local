@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
+    <title>MonsGeek Driver</title>
+    <style>
+      html,
+      body,
+      #app {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        user-select: none;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+    </style>
+    <script>
+      // WebHID-Shim: Verhindert Crash wenn navigator.hid nicht verfügbar ist
+      // (z.B. Firefox, oder nicht-Chromium-Browser)
+      if (!navigator.hid) {
+        const noop = () => {};
+        const noopAsync = () => Promise.resolve([]);
+        navigator.hid = {
+          addEventListener: noop,
+          removeEventListener: noop,
+          getDevices: noopAsync,
+          requestDevice: noopAsync,
+        };
+        window.addEventListener('DOMContentLoaded', () => {
+          const banner = document.createElement('div');
+          banner.innerHTML = `
+            <div style="position:fixed;top:0;left:0;right:0;z-index:99999;
+              background:#ff4444;color:#fff;padding:12px 20px;font:14px/1.5 sans-serif;
+              text-align:center;">
+              ⚠️ <b>WebHID nicht verfügbar!</b> Diese App benötigt
+              <a href="https://www.google.com/chrome/" style="color:#fff;text-decoration:underline">Google Chrome</a>
+              oder Chromium. Firefox und Safari unterstützen WebHID nicht.
+            </div>`;
+          document.body.prepend(banner);
+        });
+      }
+    </script>
+    <script>
+      // WebHID API Tracing — loggt jeden HID-Aufruf auf API-Ebene
+      if (navigator.hid) {
+        const origGetDevices = navigator.hid.getDevices.bind(navigator.hid);
+        const origRequestDevice = navigator.hid.requestDevice.bind(navigator.hid);
+
+        navigator.hid.getDevices = async function() {
+          console.log('[HID] getDevices() aufgerufen');
+          const devices = await origGetDevices();
+          console.log(`[HID] getDevices() → ${devices.length} Gerät(e):`, devices.map(d =>
+            `${d.productName} (vid:${d.vendorId} pid:${d.productId} opened:${d.opened})`));
+          return devices;
+        };
+
+        navigator.hid.requestDevice = async function(opts) {
+          console.log('[HID] requestDevice() aufgerufen, Filter:', JSON.stringify(opts?.filters?.slice(0,3)) + '...');
+          const devices = await origRequestDevice(opts);
+          console.log(`[HID] requestDevice() → ${devices.length} Gerät(e) ausgewählt:`, devices.map(d =>
+            `${d.productName} (vid:${d.vendorId} pid:${d.productId} collections:${d.collections?.length})`));
+
+          // Wrap jedes zurückgegebene Device
+          devices.forEach(dev => {
+            if (dev._traced) return;
+            dev._traced = true;
+            const name = `${dev.productName}[${dev.vendorId}:${dev.productId}]`;
+
+            const origOpen = dev.open.bind(dev);
+            dev.open = async function() {
+              console.log(`[HID] ${name}.open() ...`);
+              try {
+                const r = await origOpen();
+                console.log(`[HID] ${name}.open() ✓ opened=${dev.opened}`);
+                return r;
+              } catch(e) {
+                console.error(`[HID] ${name}.open() FEHLER:`, e);
+                throw e;
+              }
+            };
+
+            const origSendReport = dev.sendReport.bind(dev);
+            dev.sendReport = async function(id, data) {
+              console.log(`[HID] ${name}.sendReport(${id}, ${data.byteLength}B)`);
+              try {
+                const r = await origSendReport(id, data);
+                console.log(`[HID] ${name}.sendReport(${id}) ✓`);
+                return r;
+              } catch(e) {
+                console.error(`[HID] ${name}.sendReport(${id}) FEHLER:`, e);
+                throw e;
+              }
+            };
+
+            const origSendFeature = dev.sendFeatureReport.bind(dev);
+            dev.sendFeatureReport = async function(id, data) {
+              console.log(`[HID] ${name}.sendFeatureReport(${id}, ${data.byteLength}B)`);
+              try {
+                const r = await origSendFeature(id, data);
+                console.log(`[HID] ${name}.sendFeatureReport(${id}) ✓`);
+                return r;
+              } catch(e) {
+                console.error(`[HID] ${name}.sendFeatureReport(${id}) FEHLER:`, e);
+                throw e;
+              }
+            };
+
+            const origRecvFeature = dev.receiveFeatureReport.bind(dev);
+            dev.receiveFeatureReport = async function(id) {
+              console.log(`[HID] ${name}.receiveFeatureReport(${id}) ...`);
+              try {
+                const r = await origRecvFeature(id);
+                console.log(`[HID] ${name}.receiveFeatureReport(${id}) ✓ ${r.byteLength}B`);
+                return r;
+              } catch(e) {
+                console.error(`[HID] ${name}.receiveFeatureReport(${id}) FEHLER:`, e);
+                throw e;
+              }
+            };
+
+            dev.addEventListener('inputreport', () => {}, {once: true});
+            const origAddEvent = dev.addEventListener.bind(dev);
+            dev.addEventListener = function(type, handler, opts) {
+              console.log(`[HID] ${name}.addEventListener('${type}')`);
+              return origAddEvent(type, handler, opts);
+            };
+          });
+          return devices;
+        };
+
+        console.info('[HID-Trace] WebHID API-Tracing aktiv');
+      }
+    </script>
+    <script>
+      // Debug-Overlay: Fängt alle Errors, Warnings und console.log ab
+      (function() {
+        const MAX_LINES = 200;
+        let lines = [];
+        let panel = null;
+        let logEl = null;
+        let visible = false;
+
+        function createPanel() {
+          panel = document.createElement('div');
+          panel.id = 'debug-overlay';
+          panel.style.cssText = `
+            position:fixed; bottom:0; left:0; right:0; height:40vh; z-index:999999;
+            background:rgba(0,0,0,0.92); color:#0f0; font:12px/1.4 monospace;
+            display:none; flex-direction:column; border-top:2px solid #0f0;
+          `;
+          const toolbar = document.createElement('div');
+          toolbar.style.cssText = 'padding:4px 10px; background:#111; display:flex; gap:10px; align-items:center;';
+          toolbar.innerHTML = `
+            <b style="color:#0f0">🔧 Debug Console</b>
+            <button onclick="document.querySelector('#debug-log').textContent=''"
+              style="background:#333;color:#fff;border:1px solid #555;padding:2px 8px;cursor:pointer">Clear</button>
+            <button onclick="document.querySelector('#debug-overlay').style.display='none'"
+              style="background:#333;color:#fff;border:1px solid #555;padding:2px 8px;cursor:pointer">Close (F12)</button>
+          `;
+          panel.appendChild(toolbar);
+          logEl = document.createElement('pre');
+          logEl.id = 'debug-log';
+          logEl.style.cssText = 'flex:1; overflow:auto; margin:0; padding:8px 10px; white-space:pre-wrap; word-break:break-all;';
+          panel.appendChild(logEl);
+          document.body.appendChild(panel);
+        }
+
+        function addLine(type, args) {
+          const time = new Date().toLocaleTimeString('de-DE');
+          const colors = {log:'#aaa',warn:'#ff0',error:'#f44',info:'#4af'};
+          const text = Array.from(args).map(a => {
+            if (a instanceof Error) return a.stack || a.message;
+            if (typeof a === 'object') try { return JSON.stringify(a, null, 2); } catch(e) { return String(a); }
+            return String(a);
+          }).join(' ');
+          const line = `[${time}] [${type.toUpperCase()}] ${text}`;
+          lines.push(line);
+          if (lines.length > MAX_LINES) lines.shift();
+          if (logEl) {
+            const span = document.createElement('span');
+            span.style.color = colors[type] || '#aaa';
+            span.textContent = line + '\n';
+            logEl.appendChild(span);
+            logEl.scrollTop = logEl.scrollHeight;
+          }
+        }
+
+        // Intercept console methods
+        ['log','warn','error','info'].forEach(method => {
+          const orig = console[method].bind(console);
+          console[method] = function() { orig(...arguments); addLine(method, arguments); };
+        });
+
+        // Catch uncaught errors
+        window.addEventListener('error', e => {
+          addLine('error', [`Uncaught: ${e.message} at ${e.filename}:${e.lineno}:${e.colno}`]);
+        });
+        window.addEventListener('unhandledrejection', e => {
+          addLine('error', [`Unhandled Promise: ${e.reason?.stack || e.reason?.message || e.reason}`]);
+        });
+
+        // F12 toggle
+        document.addEventListener('keydown', e => {
+          if (e.key === 'F12') {
+            e.preventDefault();
+            if (!panel) createPanel();
+            visible = !visible;
+            panel.style.display = visible ? 'flex' : 'none';
+            if (visible && logEl) {
+              logEl.textContent = '';
+              lines.forEach(l => { logEl.textContent += l + '\n'; });
+            }
+          }
+        });
+
+        console.info('Debug-Overlay bereit. Drücke F12 zum Öffnen.');
+      })();
+    </script>
+    <script type="module" crossorigin src="./index.41c0e9f5.js"></script>
+    <link rel="stylesheet" href="./assets/css/index.b3d90752.css">
+  </head>
+
+  <body>
+    <div id="app"></div>
+
+  </body>
+</html>

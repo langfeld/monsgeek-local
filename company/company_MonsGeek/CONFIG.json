@@ -1,0 +1,22 @@
+{
+  "company": "MonsGeek",
+  "displayName": "MonsGeek",
+  "appendV4ToDriverName": true,
+  "noAIAssistant": true,
+  "language": [
+    "中文简体",
+    "中文繁体",
+    "日语",
+    "英语",
+    "韩语",
+    "俄语",
+    "越南语",
+    "葡萄牙语",
+    "泰语",
+    "德语",
+    "法语",
+    "瑞典语",
+    "意大利语",
+    "土耳其语"
+  ]
+}

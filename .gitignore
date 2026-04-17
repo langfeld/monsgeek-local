@@ -1,0 +1,17 @@
+# Dependencies
+node_modules/
+
+# Backup des Original-Bundles
+*.bak
+
+# Chrome-Profil (wird von start.sh erstellt)
+.chrome-profile/
+
+# OS-spezifisch
+.DS_Store
+Thumbs.db
+
+# Editor
+.vscode/
+*.swp
+*.swo
